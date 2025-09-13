@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Typing Speed Test</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--good:#16a34a;--bad:#ef4444}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,#071023 0%, #071426 100%);color:#e6eef6;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:100%;max-width:980px;background:rgba(255,255,255,0.03);border-radius:12px;padding:20px;box-shadow:0 6px 30px rgba(2,6,23,0.7)}
+    h1{margin:0 0 8px;font-size:20px}
+    .meta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+    .chip{background:rgba(255,255,255,0.03);padding:8px 12px;border-radius:999px;font-size:13px;color:var(--muted)}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+    select,input[type=number]{background:#071226;border:1px solid rgba(255,255,255,0.04);color:inherit;padding:8px;border-radius:8px}
+    button{background:var(--accent);color:#022;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    button.secondary{background:transparent;color:var(--accent);border:1px solid rgba(6,182,212,0.16)}
+    .area{display:flex;gap:16px}
+    .pane{flex:1;min-width:260px}
+    .text-box{background:#051423;padding:16px;border-radius:8px;height:180px;overflow:auto;border:1px solid rgba(255,255,255,0.03)}
+    .text-box p{margin:0;line-height:1.6;font-size:16px}
+    .text-box .correct{color:#b7f3ea}
+    .text-box .incorrect{background:rgba(239,68,68,0.12);color:var(--bad);text-decoration:underline wavy var(--bad)}
+    .text-box .current{background:rgba(6,182,212,0.06);color:var(--accent);box-shadow:inset 0 -8px 20px rgba(6,182,212,0.02);border-radius:2px}
+    textarea{width:100%;height:120px;padding:12px;border-radius:8px;background:#03121a;border:1px solid rgba(255,255,255,0.03);color:inherit;resize:vertical;font-size:15px}
+    .stats{display:flex;gap:12px;margin-top:12px;flex-wrap:wrap}
+    .stat{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;min-width:110px;text-align:center}
+    .stat strong{display:block;font-size:20px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    @media(max-width:760px){.area{flex-direction:column}.text-box{height:160px}}
+  </style>
+</head>
+<body>
+  <div class="card" role="main">
+    <h1>Typing Speed Test — Measure WPM & Accuracy</h1>
+    <div class="meta">
+      <div class="chip">Simple, portable — open in browser</div>
+      <div class="chip">Start typing to begin</div>
+      <div class="chip">Press <kbd>Esc</kbd> to reset</div>
+    </div>
+
+    <div class="controls">
+      <label>
+        Text:
+        <select id="sampleSelect">
+          <option value="short">Short — Intro</option>
+          <option value="para">Paragraph — Productive habits</option>
+          <option value="tech">Tech — AI & agents</option>
+        </select>
+      </label>
+
+      <label>
+        Duration (sec):
+        <input id="duration" type="number" min="10" max="300" value="60" />
+      </label>
+
+      <button id="restart" class="secondary">Restart</button>
+      <button id="resetAll">Reset All</button>
+      <div style="flex:1"></div>
+      <div style="color:var(--muted)">Status: <span id="status">idle</span></div>
+    </div>
+
+    <div class="area">
+      <div class="pane">
+        <div class="text-box" id="textBox" aria-live="polite"></div>
+        <div class="stats" id="stats">
+          <div class="stat"><small>Time</small><strong id="time">0s</strong></div>
+          <div class="stat"><small>WPM</small><strong id="wpm">0</strong></div>
+          <div class="stat"><small>Accuracy</small><strong id="acc">100%</strong></div>
+          <div class="stat"><small>Typed</small><strong id="typed">0</strong></div>
+        </div>
+      </div>
+
+      <div class="pane">
+        <textarea id="inputArea" placeholder="Click here and start typing..."></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="finish">Finish Now</button>
+          <button id="copyResult" class="secondary">Copy Result</button>
+          <button id="downloadCsv" class="secondary">Download CSV</button>
+        </div>
+
+        <footer>
+          <div id="resultSummary"></div>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Typing Speed Test
+  - WPM calculation: (correct_chars / 5) / minutes
+  - Accuracy: correct_chars / total_typed_chars
+*/
+const samples = {
+  short: "The quick brown fox jumps over the lazy dog.",
+  para: "Productivity is not about doing more things; it's about doing the right things with focus and discipline. Build small habits, measure progress, and iterate.",
+  tech: "Agent-based systems combine modular tools and decision-making policies to automate tasks. Designing robust agents requires careful orchestration of inputs and safety checks."
+};
+
+const textBox = document.getElementById('textBox');
+const inputArea = document.getElementById('inputArea');
+const sampleSelect = document.getElementById('sampleSelect');
+const durationEl = document.getElementById('duration');
+const restartBtn = document.getElementById('restart');
+const resetAllBtn = document.getElementById('resetAll');
+const statusEl = document.getElementById('status');
+const timeEl = document.getElementById('time');
+const wpmEl = document.getElementById('wpm');
+const accEl = document.getElementById('acc');
+const typedEl = document.getElementById('typed');
+const finishBtn = document.getElementById('finish');
+const resultSummary = document.getElementById('resultSummary');
+const copyResult = document.getElementById('copyResult');
+const downloadCsv = document.getElementById('downloadCsv');
+
+let reference = "";
+let timer = null;
+let startTime = null;
+let elapsed = 0;
+let duration = parseInt(durationEl.value, 10) || 60;
+let running = false;
+let typedText = "";
+
+function loadSample() {
+  const key = sampleSelect.value;
+  reference = samples[key] || samples.short;
+  renderReference();
+  resetInput(false);
+}
+
+function renderReference() {
+  // Render reference text as spans so we can apply classes
+  textBox.innerHTML = "";
+  const p = document.createElement('p');
+  for (let i = 0; i < reference.length; i++) {
+    const span = document.createElement('span');
+    span.textContent = reference[i];
+    span.dataset.index = i;
+    p.appendChild(span);
+  }
+  textBox.appendChild(p);
+}
+
+function resetInput(clearText=true) {
+  if (clearText) inputArea.value = "";
+  typedText = "";
+  startTime = null;
+  elapsed = 0;
+  running = false;
+  updateStats();
+  statusEl.textContent = 'idle';
+  highlightAll();
+  stopTimer();
+}
+
+function startTimerIfNeeded() {
+  if (running) return;
+  running = true;
+  startTime = performance.now();
+  statusEl.textContent = 'running';
+  duration = parseInt(durationEl.value, 10) || 60;
+  timer = setInterval(() => {
+    const now = performance.now();
+    elapsed = Math.floor((now - startTime) / 1000);
+    updateStats();
+    if (elapsed >= duration) {
+      finishTest();
+    }
+  }, 200);
+}
+
+function stopTimer() {
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+function updateStats() {
+  timeEl.textContent = `${elapsed}s`;
+  const { correctChars, totalTyped } = compareTexts(typedText, reference);
+  const minutes = Math.max((elapsed/60) || 1/60, 1/60); // avoid div by 0
+  const wpm = Math.round((correctChars / 5) / minutes);
+  const acc = totalTyped === 0 ? 100 : Math.round((correctChars/totalTyped) * 100);
+  wpmEl.textContent = String(isFinite(wpm) ? wpm : 0);
+  accEl.textContent = `${acc}%`;
+  typedEl.textContent = String(totalTyped);
+}
+
+function compareTexts(typed, ref) {
+  let correct = 0;
+  let total = typed.length;
+  for (let i = 0; i < typed.length; i++) {
+    if (i < ref.length && typed[i] === ref[i]) correct++;
+  }
+  return { correctChars: correct, totalTyped: total };
+}
+
+function highlightAll() {
+  // Compare typedText and reference and mark spans
+  const spans = textBox.querySelectorAll('span');
+  for (let i = 0; i < spans.length; i++) {
+    spans[i].className = '';
+    const ch = typedText[i];
+    if (ch === undefined) continue;
+    if (i < reference.length && ch === reference[i]) {
+      spans[i].classList.add('correct');
+    } else {
+      spans[i].classList.add('incorrect');
+    }
+  }
+  // current char (next to type)
+  const cur = typedText.length;
+  if (cur < spans.length) {
+    spans[cur].classList.add('current');
+    // scroll into view lightly
+    const r = spans[cur].getBoundingClientRect();
+    const containerR = textBox.getBoundingClientRect();
+    if (r.bottom > containerR.bottom || r.top < containerR.top) {
+      spans[cur].scrollIntoView({behavior:'smooth', block:'center'});
+    }
+  }
+}
+
+inputArea.addEventListener('input', (e) => {
+  const val = e.target.value;
+  // Keep typed text exactly as user input
+  typedText = val;
+  if (!running && val.length > 0) startTimerIfNeeded();
+  highlightAll();
+  updateStats();
+});
+
+inputArea.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    // Reset typed
+    resetInput(true);
+  }
+});
+
+restartBtn.addEventListener('click', () => {
+  resetInput(true);
+  inputArea.focus();
+});
+
+resetAllBtn.addEventListener('click', () => {
+  loadSample();
+  inputArea.focus();
+});
+
+finishBtn.addEventListener('click', () => {
+  finishTest();
+});
+
+sampleSelect.addEventListener('change', loadSample);
+durationEl.addEventListener('change', () => {
+  duration = parseInt(durationEl.value,10) || 60;
+});
+
+function finishTest() {
+  stopTimer();
+  running = false;
+  statusEl.textContent = 'finished';
+  // compute final stats
+  const { correctChars, totalTyped } = compareTexts(typedText, reference);
+  const finalElapsed = Math.max(elapsed, 1); // secs
+  const minutes = finalElapsed / 60;
+  const wpm = Math.round((correctChars / 5) / minutes);
+  const acc = totalTyped === 0 ? 0 : Math.round((correctChars/totalTyped)*100);
+  resultSummary.innerHTML = `
+    <strong>Result</strong>
+    <div>Time: ${finalElapsed}s — WPM: ${isFinite(wpm) ? wpm : 0} — Accuracy: ${acc}%</div>
+  `;
+  // make copy-enabled text
+  resultSummary.dataset.csv = `time_sec, wpm, accuracy_percent, typed_chars, correct_chars\n${finalElapsed},${wpm},${acc},${totalTyped},${correctChars}`;
+}
+
+copyResult.addEventListener('click', async () => {
+  const csv = resultSummary.dataset.csv;
+  if (!csv) { alert('No result yet — finish a test first'); return; }
+  try {
+    await navigator.clipboard.writeText(csv);
+    alert('Result copied to clipboard (CSV row)');
+  } catch (e) {
+    alert('Unable to copy: ' + e);
+  }
+});
+
+downloadCsv.addEventListener('click', () => {
+  const csv = resultSummary.dataset.csv;
+  if (!csv) { alert('No result yet — finish a test first'); return; }
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `typing_result_${(new Date()).toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+// init
+loadSample();
+inputArea.focus();
+</script>
+</body>
+</html>
